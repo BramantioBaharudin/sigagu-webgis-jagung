@@ -529,14 +529,9 @@ def admin_clustering():
     return render_clustering("admin")
 
 
-@app.route("/admin/pemetaan", methods=["GET", "POST"])
-@login_required("admin")
-def admin_pemetaan():
-    if request.method == "GET":
-        return render_pemetaan("admin")
-
+def handle_save_pemetaan(endpoint):
     tahun = selected_year_arg()
-    blocked = require_db("admin_pemetaan", tahun=tahun)
+    blocked = require_db(endpoint, tahun=tahun)
     if blocked:
         return blocked
 
@@ -554,7 +549,15 @@ def admin_pemetaan():
         app.logger.exception("Gagal menyimpan pengaturan peta")
         flash("Gagal menyimpan. Pastikan schema_tambahan.sql sudah dijalankan di Supabase.", "danger")
 
-    return redirect(url_for("admin_pemetaan", tahun=tahun))
+    return redirect(url_for(endpoint, tahun=tahun))
+
+
+@app.route("/admin/pemetaan", methods=["GET", "POST"])
+@login_required("admin")
+def admin_pemetaan():
+    if request.method == "POST":
+        return handle_save_pemetaan("admin_pemetaan")
+    return render_pemetaan("admin")
 
 
 @app.route("/admin/validasi-operator", methods=["GET", "POST"])
@@ -665,9 +668,11 @@ def operator_clustering():
     return render_clustering("operator")
 
 
-@app.get("/operator/pemetaan")
+@app.route("/operator/pemetaan", methods=["GET", "POST"])
 @login_required("operator")
 def operator_pemetaan():
+    if request.method == "POST":
+        return handle_save_pemetaan("operator_pemetaan")
     return render_pemetaan("operator")
 
 

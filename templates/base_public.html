@@ -33,11 +33,11 @@
         </a>
         {% if current_user.role == 'admin' %}
           <a href="{{ url_for('admin_dashboard') }}" class="harvest-lime-btn px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm whitespace-nowrap">
-            Workspace Admin
+            ← Dashboard Admin
           </a>
         {% elif current_user.role == 'operator' %}
           <a href="{{ url_for('operator_dashboard') }}" class="harvest-lime-btn px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm whitespace-nowrap">
-            Workspace Operator
+            ← Dashboard Operator
           </a>
         {% else %}
           <a href="{{ url_for('login') }}" class="harvest-lime-btn px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm whitespace-nowrap">
@@ -50,9 +50,15 @@
 
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-6">
     {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}
+      {% set top_messages = [] %}
+      {% for category, message in messages %}
+        {% if not category.startswith('komentar_') %}
+          {% set _ = top_messages.append((category, message)) %}
+        {% endif %}
+      {% endfor %}
+      {% if top_messages %}
         <div class="mb-6 space-y-2">
-          {% for category, message in messages %}
+          {% for category, message in top_messages %}
             <div class="p-4 rounded-2xl text-sm font-semibold border {% if category == 'danger' %}bg-rose-50 text-rose-800 border-rose-200{% elif category == 'warning' %}bg-amber-50 text-amber-800 border-amber-200{% else %}bg-emerald-50 text-emerald-800 border-emerald-200{% endif %}">
               {{ message }}
             </div>

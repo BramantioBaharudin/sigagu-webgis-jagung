@@ -252,6 +252,319 @@
       </table>
     </div>
   </div>
+
+  <!-- Bagian Bawah: Ulasan, Rating Bintang & Komentar Pengguna (Publik + Moderasi Inline) -->
+  <section id="sectionKomentar" class="harvest-card p-5 sm:p-6 md:p-7 space-y-6">
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200/80 pb-4">
+      <div>
+        <h3 class="text-lg md:text-xl font-extrabold text-[#142d1d]">
+          Ulasan &amp; Komentar Pengguna
+        </h3>
+        <p class="text-sm text-slate-500 mt-0.5">
+          Bagikan penilaian dan masukan Anda terhadap penyajian peta klaster produksi jagung SIGAGU.
+        </p>
+      </div>
+
+      {% if current_user.role in ('admin', 'operator') %}
+        <div class="inline-flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-xs font-extrabold text-amber-900">
+          <span>🛡️ Mode Moderasi {{ current_user.role | capitalize }} Aktif</span>
+        </div>
+      {% endif %}
+    </div>
+
+    {% with km_messages = get_flashed_messages(with_categories=true) %}
+      {% set local_msgs = [] %}
+      {% for cat, msg in km_messages %}
+        {% if cat.startswith('komentar_') %}
+          {% set _ = local_msgs.append((cat, msg)) %}
+        {% endif %}
+      {% endfor %}
+      {% if local_msgs %}
+        <div class="space-y-2">
+          {% for cat, msg in local_msgs %}
+            <div class="p-4 rounded-2xl text-sm font-semibold border {% if cat == 'komentar_danger' %}bg-rose-50 text-rose-800 border-rose-200{% elif cat == 'komentar_warning' %}bg-amber-50 text-amber-800 border-amber-200{% else %}bg-emerald-50 text-emerald-800 border-emerald-200{% endif %}">
+              {{ msg }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% if current_user.role == 'admin' and komentar_data.using_fallback %}
+      <div class="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs text-amber-900 font-medium">
+        <strong>Info Admin:</strong> Tabel <code>public.komentar</code> belum terdeteksi di Supabase (saat ini memakai penyimpanan sementara). Jalankan file <code>schema_komentar.sql</code> di Supabase SQL Editor agar komentar tersimpan permanen di PostgreSQL.
+      </div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Kolom Kiri: Form Kirim Komentar Publik Tanpa Login -->
+      <div class="lg:col-span-5 bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 sm:p-6">
+        <h4 class="text-base font-extrabold text-[#142d1d]">Tulis Komentar &amp; Rating</h4>
+        <p class="text-xs text-slate-500 mt-0.5">
+          Terbuka untuk pengunjung umum tanpa perlu login. Seluruh kolom bertanda <span class="text-rose-600 font-bold">*</span> wajib diisi.
+        </p>
+
+        <form method="POST" action="{{ url_for('tambah_komentar') }}" id="formKomentarPublik" class="mt-4 space-y-4">
+          <input type="hidden" name="tahun" value="{{ selected_year }}" />
+          <input type="hidden" name="kecamatan" value="{{ selected_id or '' }}" />
+
+          <!-- Honeypot Anti-Spam (disembunyikan dari pengguna manusia) -->
+          <div class="absolute -left-[9999px] opacity-0 pointer-events-none" aria-hidden="true">
+            <label for="hpWebsiteUrl">Website</label>
+            <input type="text" id="hpWebsiteUrl" name="website_url" value="" tabindex="-1" autocomplete="off" />
+          </div>
+
+          <div>
+            <label for="inputNamaKomentar" class="block text-xs font-bold text-[#142d1d] mb-1">
+              Nama <span class="text-rose-600">*</span>
+            </label>
+            <input
+              type="text"
+              id="inputNamaKomentar"
+              name="nama"
+              required
+              minlength="2"
+              maxlength="100"
+              value="{{ komentar_draft.get('nama', '') }}"
+              placeholder="Contoh: Budi Santoso"
+              class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#142d1d]"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="inputNegaraKomentar" class="block text-xs font-bold text-[#142d1d] mb-1">
+                Negara <span class="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                id="inputNegaraKomentar"
+                name="negara"
+                required
+                minlength="2"
+                maxlength="100"
+                value="{{ komentar_draft.get('negara', 'Indonesia') }}"
+                placeholder="Indonesia"
+                class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#142d1d]"
+              />
+            </div>
+
+            <div>
+              <label for="inputKotaKomentar" class="block text-xs font-bold text-[#142d1d] mb-1">
+                Kota / Kabupaten <span class="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                id="inputKotaKomentar"
+                name="kota"
+                required
+                minlength="2"
+                maxlength="100"
+                value="{{ komentar_draft.get('kota', '') }}"
+                placeholder="Contoh: Malang"
+                class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#142d1d]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <span class="block text-xs font-bold text-[#142d1d] mb-1.5">
+              Rating Penilaian (1–5 Bintang) <span class="text-rose-600">*</span>
+            </span>
+            {% set draft_rating = komentar_draft.get('rating', '') | string %}
+            <div class="flex flex-wrap items-center gap-2">
+              <div id="starRatingGroup" class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-xl px-3 py-2">
+                {% for n in range(1, 6) %}
+                  <label
+                    for="starInput{{ n }}"
+                    data-star="{{ n }}"
+                    class="star-option cursor-pointer p-0.5 transition-transform hover:scale-110 select-none"
+                    title="{{ n }} Bintang"
+                  >
+                    <input
+                      type="radio"
+                      id="starInput{{ n }}"
+                      name="rating"
+                      value="{{ n }}"
+                      {% if draft_rating == (n | string) %}checked{% endif %}
+                      required
+                      class="sr-only"
+                    />
+                    <svg class="w-7 h-7 transition-colors text-slate-300" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2.25l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 17.14l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.25z" />
+                    </svg>
+                  </label>
+                {% endfor %}
+              </div>
+              <span id="starRatingCaption" class="text-xs font-bold text-slate-500">Pilih 1–5 bintang</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="inputIsiKomentar" class="block text-xs font-bold text-[#142d1d]">
+                Komentar <span class="text-rose-600">*</span>
+              </label>
+              <span class="text-[11px] font-semibold text-slate-400">
+                <span id="charCountKomentar">0</span>/500
+              </span>
+            </div>
+            <textarea
+              id="inputIsiKomentar"
+              name="komentar"
+              rows="4"
+              required
+              minlength="3"
+              maxlength="500"
+              placeholder="Tuliskan tanggapan atau saran Anda mengenai fitur dan informasi peta..."
+              class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#142d1d]"
+            >{{ komentar_draft.get('komentar', '') }}</textarea>
+          </div>
+
+          <button type="submit" class="w-full harvest-lime-btn py-3 text-sm shadow-sm">
+            Kirim Rating &amp; Komentar →
+          </button>
+        </form>
+      </div>
+
+      <!-- Kolom Kanan: Ringkasan Rata-rata Rating & Daftar Komentar Terbaru -->
+      <div class="lg:col-span-7 space-y-5">
+        <!-- Ringkasan Rating -->
+        <div class="harvest-dark-card p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+          <div class="sm:col-span-5 text-center sm:text-left sm:border-r sm:border-white/15 sm:pr-5">
+            <div class="text-xs font-bold uppercase tracking-wider text-emerald-200">Rata-rata Rating</div>
+            <div class="flex items-baseline justify-center sm:justify-start gap-2 mt-1">
+              <span class="text-4xl font-extrabold text-[#ccf34b]">
+                {{ komentar_data.rata_rating | angka(1) }}
+              </span>
+              <span class="text-sm text-emerald-100/80 font-semibold">/ 5,0</span>
+            </div>
+            <div class="flex items-center justify-center sm:justify-start gap-0.5 mt-2" aria-label="Rata-rata {{ komentar_data.rata_rating }} dari 5 bintang">
+              {% set rounded_avg = komentar_data.rata_rating | round(0, 'common') | int %}
+              {% for n in range(1, 6) %}
+                <svg class="w-5 h-5 {% if n <= rounded_avg and komentar_data.total > 0 %}text-amber-400{% else %}text-white/25{% endif %}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2.25l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 17.14l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.25z" />
+                </svg>
+              {% endfor %}
+            </div>
+            <div class="text-xs text-emerald-100/90 mt-2 font-semibold">
+              Total {{ komentar_data.total }} ulasan pengguna
+            </div>
+          </div>
+
+          <div class="sm:col-span-7 space-y-1.5">
+            {% for bintang in range(5, 0, -1) %}
+              {% set jml = komentar_data.distribusi.get(bintang, 0) %}
+              {% set persen = ((jml / komentar_data.total) * 100) if komentar_data.total > 0 else 0 %}
+              <div class="flex items-center gap-2.5 text-xs">
+                <span class="w-10 font-bold text-emerald-100 whitespace-nowrap">{{ bintang }} ★</span>
+                <div class="flex-1 h-2 rounded-full bg-white/15 overflow-hidden">
+                  <div class="h-full rounded-full bg-[#ccf34b]" style="width: {{ persen | round(1) }}%"></div>
+                </div>
+                <span class="w-7 text-right font-semibold text-emerald-100/90">{{ jml }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Daftar Komentar Terbaru -->
+        <div class="space-y-3.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-base font-extrabold text-[#142d1d]">
+              Komentar Terbaru ({{ komentar_data.total }})
+            </h4>
+            {% if komentar_data.total_pages > 1 %}
+              <span class="text-xs font-bold text-slate-500">
+                Halaman {{ komentar_data.page }} dari {{ komentar_data.total_pages }}
+              </span>
+            {% endif %}
+          </div>
+
+          {% for item in komentar_data['items'] %}
+            <article class="p-4 sm:p-5 rounded-2xl border border-slate-200/90 bg-white shadow-sm space-y-2.5">
+              <div class="flex flex-wrap items-start justify-between gap-2.5">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-10 h-10 rounded-full bg-[#142d1d] text-[#ccf34b] font-extrabold text-sm flex items-center justify-center shrink-0">
+                    {{ item.inisial }}
+                  </div>
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-sm sm:text-base text-[#142d1d] break-words">
+                      {{ item.nama }}
+                    </div>
+                    <div class="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>📍 {{ item.kota }}, {{ item.negara }}</span>
+                      <span>·</span>
+                      <span>{{ item.waktu_tampil }}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                  <div class="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200" title="Rating {{ item.rating }} dari 5">
+                    {% for n in range(1, 6) %}
+                      <svg class="w-3.5 h-3.5 {% if n <= item.rating %}text-amber-500{% else %}text-slate-300{% endif %}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M12 2.25l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 17.14l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.25z" />
+                      </svg>
+                    {% endfor %}
+                    <span class="ml-1 text-xs font-extrabold text-amber-900">{{ item.rating }}/5</span>
+                  </div>
+
+                  {% if current_user.role in ('admin', 'operator') %}
+                    <form
+                      method="POST"
+                      action="{{ url_for('hapus_komentar', komentar_id=item.id) }}"
+                      data-nama="{{ item.nama }}"
+                      onsubmit="return confirm('Hapus komentar dari ' + this.dataset.nama + '? Komentar yang dihapus tidak dapat dikembalikan.');"
+                    >
+                      <input type="hidden" name="tahun" value="{{ selected_year }}" />
+                      <input type="hidden" name="kecamatan" value="{{ selected_id or '' }}" />
+                      <input type="hidden" name="page" value="{{ komentar_data.page }}" />
+                      <button
+                        type="submit"
+                        class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold hover:bg-rose-100 transition"
+                      >
+                        Hapus
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </div>
+
+              <p class="text-sm text-slate-700 leading-relaxed whitespace-pre-line break-words pt-0.5">{{ item.komentar }}</p>
+            </article>
+          {% else %}
+            <div class="p-8 rounded-2xl border border-dashed border-slate-200 text-center text-sm text-slate-500">
+              Belum ada ulasan pengguna. Silakan tulis komentar dan penilaian pertama Anda melalui formulir di samping.
+            </div>
+          {% endfor %}
+
+          {% if komentar_data.total_pages > 1 %}
+            <div class="pt-2 flex items-center justify-between gap-2">
+              {% if komentar_data.page > 1 %}
+                <a
+                  href="{{ url_for('index', tahun=selected_year, kecamatan=selected_id, page=komentar_data.page - 1) }}#sectionKomentar"
+                  class="px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#142d1d] transition"
+                >
+                  ← Sebelumnya
+                </a>
+              {% else %}
+                <span></span>
+              {% endif %}
+
+              {% if komentar_data.page < komentar_data.total_pages %}
+                <a
+                  href="{{ url_for('index', tahun=selected_year, kecamatan=selected_id, page=komentar_data.page + 1) }}#sectionKomentar"
+                  class="px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#142d1d] transition"
+                >
+                  Berikutnya →
+                </a>
+              {% endif %}
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </section>
 </div>
 
 <script id="sigaguInitialData" type="application/json">
@@ -409,9 +722,66 @@
     }
   }
 
+  function initKomentarUI() {
+    const labels = document.querySelectorAll("#starRatingGroup .star-option");
+    const caption = document.getElementById("starRatingCaption");
+    const textarea = document.getElementById("inputIsiKomentar");
+    const charCount = document.getElementById("charCountKomentar");
+    const ratingText = {
+      1: "1/5 — Sangat Kurang",
+      2: "2/5 — Kurang",
+      3: "3/5 — Cukup",
+      4: "4/5 — Baik",
+      5: "5/5 — Sangat Baik",
+    };
+
+    function paintStars(activeVal) {
+      labels.forEach((lbl) => {
+        const starVal = Number(lbl.dataset.star || 0);
+        const svg = lbl.querySelector("svg");
+        if (!svg) return;
+        if (starVal <= activeVal) {
+          svg.classList.remove("text-slate-300");
+          svg.classList.add("text-amber-400");
+        } else {
+          svg.classList.remove("text-amber-400");
+          svg.classList.add("text-slate-300");
+        }
+      });
+      if (caption) {
+        caption.textContent = ratingText[activeVal] || "Pilih 1–5 bintang";
+      }
+    }
+
+    function currentSelectedStar() {
+      const checked = document.querySelector('#starRatingGroup input[name="rating"]:checked');
+      return checked ? Number(checked.value) : 0;
+    }
+
+    labels.forEach((lbl) => {
+      const val = Number(lbl.dataset.star || 0);
+      const radio = lbl.querySelector('input[type="radio"]');
+      lbl.addEventListener("mouseenter", () => paintStars(val));
+      lbl.addEventListener("mouseleave", () => paintStars(currentSelectedStar()));
+      if (radio) {
+        radio.addEventListener("change", () => paintStars(currentSelectedStar()));
+      }
+    });
+    paintStars(currentSelectedStar());
+
+    if (textarea && charCount) {
+      const syncLen = () => {
+        charCount.textContent = String(textarea.value.length);
+      };
+      textarea.addEventListener("input", syncLen);
+      syncLen();
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     renderTrendChart(initialHistory);
     initSigaguMap("mapPublic", selectedYear, onPolygonClick);
+    initKomentarUI();
   });
 </script>
 {% endblock %}

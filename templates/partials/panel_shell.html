@@ -63,6 +63,13 @@
         <span class="font-extrabold text-[#142d1d]">SIGAGU</span>
         {% block topbar_badge %}{% endblock %}
       </div>
+      <a
+        href="{{ url_for('index') }}"
+        class="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 hover:bg-emerald-100 transition lg:hidden"
+      >
+        <span>Home Page</span>
+        <span aria-hidden="true">↗</span>
+      </a>
     </header>
 
     <main class="flex-1 p-4 sm:p-6 space-y-5 sm:space-y-6 min-w-0">

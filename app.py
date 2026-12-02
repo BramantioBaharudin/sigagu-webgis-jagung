@@ -20,6 +20,7 @@ if os.path.exists(_env_path):
 
 from services import auth_service as auth  # noqa: E402
 from services import data_service as data  # noqa: E402
+from services import komentar_service as komentar_svc  # noqa: E402
 from services.import_service import parse_file  # noqa: E402
 
 app = Flask(__name__)
@@ -90,7 +91,7 @@ def login_required(role):
                 flash("Silakan login terlebih dahulu.", "warning")
                 return redirect(url_for("login"))
 
-            user = auth.get_user(db, user_id) if db else None
+            user = auth.get_user(db, user_id)
             if not user or user["status"] != "disetujui":
                 session.clear()
                 flash("Sesi berakhir atau akun tidak lagi aktif. Silakan login kembali.", "warning")
@@ -131,6 +132,10 @@ def index():
     legenda = data.legend_items(map_config, profiles, data.get_keterangan(db, tahun))
     summary = data.yearly_summary(records).get(tahun, {})
 
+    komentar_page = request.args.get("page", 1, type=int)
+    komentar_data = komentar_svc.list_komentar_data(db, page=komentar_page)
+    komentar_draft = session.pop("komentar_draft", None) or {}
+
     return render_template(
         "index.html",
         years=sorted(YEARS, reverse=True),
@@ -143,7 +148,131 @@ def index():
         legenda=legenda,
         summary=summary,
         map_config=map_config,
+        komentar_data=komentar_data,
+        komentar_draft=komentar_draft,
     )
+
+
+def _client_ip() -> str:
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def _komentar_redirect_url() -> str:
+    params = {}
+    tahun = request.form.get("tahun", type=int) or request.args.get("tahun", type=int)
+    if tahun in YEARS:
+        params["tahun"] = tahun
+    kec_id = request.form.get("kecamatan", type=int) or request.args.get("kecamatan", type=int)
+    if kec_id:
+        params["kecamatan"] = kec_id
+    page = request.form.get("page", type=int) or request.args.get("page", type=int)
+    if page and page > 1:
+        params["page"] = page
+    return url_for("index", **params) + "#sectionKomentar"
+
+
+@app.post("/komentar")
+def tambah_komentar():
+    """Endpoint publik pengiriman komentar & rating pengguna (tanpa login)."""
+    wants_json = request.accept_mimetypes.best == "application/json"
+
+    if komentar_svc.is_honeypot_triggered(request.form):
+        if wants_json:
+            return jsonify({"error": "Pengiriman ditolak (terdeteksi spam)."}), 400
+        flash("Pengiriman ditolak karena terdeteksi aktivitas otomatis.", "komentar_warning")
+        return redirect(_komentar_redirect_url())
+
+    draft = {
+        "nama": request.form.get("nama", ""),
+        "negara": request.form.get("negara", "Indonesia"),
+        "kota": request.form.get("kota", ""),
+        "rating": request.form.get("rating", ""),
+        "komentar": request.form.get("komentar", ""),
+    }
+
+    ip = _client_ip()
+    rate_err = komentar_svc.check_rate_limit(ip)
+    if rate_err:
+        session["komentar_draft"] = draft
+        if wants_json:
+            return jsonify({"error": rate_err}), 429
+        flash(rate_err, "komentar_warning")
+        return redirect(_komentar_redirect_url())
+
+    try:
+        payload = komentar_svc.parse_komentar_form(request.form)
+        saved = komentar_svc.add_komentar(db, payload)
+        komentar_svc.record_rate_limit(ip)
+    except ValueError as exc:
+        session["komentar_draft"] = draft
+        if wants_json:
+            return jsonify({"error": str(exc)}), 400
+        flash(str(exc), "komentar_danger")
+        return redirect(_komentar_redirect_url())
+    except Exception:
+        app.logger.exception("Gagal menyimpan komentar publik")
+        session["komentar_draft"] = draft
+        if wants_json:
+            return jsonify({"error": "Gagal menyimpan komentar."}), 500
+        flash("Terjadi kesalahan saat menyimpan komentar. Silakan coba lagi.", "komentar_danger")
+        return redirect(_komentar_redirect_url())
+
+    if wants_json:
+        return jsonify({"status": "ok", "komentar": saved}), 201
+
+    params = {}
+    tahun = request.form.get("tahun", type=int)
+    if tahun in YEARS:
+        params["tahun"] = tahun
+    kec_id = request.form.get("kecamatan", type=int)
+    if kec_id:
+        params["kecamatan"] = kec_id
+    flash("Terima kasih! Komentar dan rating Anda berhasil ditampilkan.", "komentar_success")
+    return redirect(url_for("index", **params) + "#sectionKomentar")
+
+
+@app.route("/komentar/<int:komentar_id>/hapus", methods=["POST", "DELETE"])
+def hapus_komentar(komentar_id: int):
+    """Moderasi inline: hanya Admin dan Operator aktif yang diizinkan menghapus komentar."""
+    from urllib.parse import urlparse
+
+    wants_json = request.accept_mimetypes.best == "application/json"
+    user_id = session.get("user_id")
+    if not user_id:
+        pesan = "Autentikasi diperlukan (401): Silakan login sebagai Admin atau Operator."
+        return (jsonify({"error": pesan}), 401) if wants_json else (pesan, 401)
+
+    user = auth.get_user(db, user_id)
+    if not user or user.get("status") != "disetujui":
+        session.clear()
+        pesan = "Sesi tidak valid atau akun tidak lagi aktif (401)."
+        return (jsonify({"error": pesan}), 401) if wants_json else (pesan, 401)
+
+    if user.get("role") not in ("admin", "operator"):
+        pesan = "Akses ditolak (403): Hanya Admin dan Operator yang dapat memoderasi komentar."
+        return (jsonify({"error": pesan}), 403) if wants_json else (pesan, 403)
+
+    origin = request.headers.get("Origin")
+    if origin:
+        parsed_origin = urlparse(origin)
+        if parsed_origin.netloc and parsed_origin.netloc != request.host:
+            pesan = "Akses ditolak (403): Origin permintaan tidak valid."
+            return (jsonify({"error": pesan}), 403) if wants_json else (pesan, 403)
+
+    terhapus = komentar_svc.delete_komentar(db, komentar_id)
+    if wants_json:
+        if not terhapus:
+            return jsonify({"error": "Komentar tidak ditemukan."}), 404
+        return jsonify({"status": "deleted", "id": komentar_id}), 200
+
+    if terhapus:
+        flash("Komentar berhasil dihapus.", "komentar_success")
+    else:
+        flash("Komentar tidak ditemukan atau sudah dihapus sebelumnya.", "komentar_warning")
+    return redirect(_komentar_redirect_url())
 
 
 @app.get("/peta")
@@ -564,6 +693,21 @@ def api_riwayat(kecamatan_id):
     return jsonify({
         "kecamatan_id": kecamatan_id,
         "riwayat": data.history_for_kecamatan(records, kecamatan_id),
+    })
+
+
+@app.get("/api/komentar")
+def api_komentar():
+    page = request.args.get("page", 1, type=int)
+    res = komentar_svc.list_komentar_data(db, page=page)
+    return jsonify({
+        "total": res["total"],
+        "rata_rating": res["rata_rating"],
+        "distribusi": res["distribusi"],
+        "page": res["page"],
+        "per_page": res["per_page"],
+        "total_pages": res["total_pages"],
+        "items": res["items"],
     })
 
 
